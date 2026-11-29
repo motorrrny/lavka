@@ -39,6 +39,8 @@ button[disabled]{opacity:.45;cursor:default}
 .seat.off{opacity:.6}.seat .kick{min-height:34px;padding:0 10px;margin-left:4px;background:rgba(255,255,255,.18);box-shadow:none;font-size:14px}.seat .kick.red{background:var(--red)}
 .seat.turn{border-color:#f2b705}
 .seat small{display:block;opacity:.85;font-size:13px}
+.seat .ren{min-height:34px;padding:0 10px;margin-left:4px;background:rgba(255,255,255,.18);box-shadow:none;font-size:14px}
+#renf{display:none;gap:6px;margin:-2px 0 10px}#renf.on{display:flex}
 #game{max-width:760px;margin:0 auto}
 .main{display:flex;flex-direction:column;gap:12px}
 .table{position:relative;border-radius:22px;padding:14px 12px;min-height:300px;
@@ -109,6 +111,7 @@ button[disabled]{opacity:.45;cursor:default}
  <section id="game">
   <div hidden><span id="codeLbl"></span><button id="copy"></button><a id="tg"></a></div>
   <div class="seats" id="seats"></div>
+  <form id="renf"><input id="rni" maxlength="20" placeholder="Нове імʼя" autocomplete="off"><button>Ок</button><button type="button" class="alt" id="rnx">✕</button></form>
   <div class="main">
    <div>
     <div class="table">
@@ -199,13 +202,14 @@ function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.pl
  if(m.t=='hello'){const uid=String(m.uid||from).slice(0,40),name=String(m.name||'Дід').slice(0,20).trim()||'Дід';
   if((G.banned||[]).includes(uid)){conns[from]&&conns[from].send({t:'kicked'});return}
   const p=G.players.find(q=>q.uid==uid);
-  if(p){if(p.id!=from)rebind(p.id,from);if(p.off){p.off=false;sys(`${p.name} повернувся на лавку`)}}
+  if(p){if(p.id!=from)rebind(p.id,from);if(m.name&&p.name!=name)p.name=name;if(p.off){p.off=false;sys(`${p.name} повернувся на лавку`)}}
   else if(!me){if(G.players.length>=8){conns[from]&&conns[from].send({t:'full'});return}
    G.players.push({id:from,uid,name,score:0});sys(`${name} підсів на лавку`)}
   broadcast();return}
  if(!me)return;
  if(m.t=='kick'){if(from!=myId||m.id==myId)return;const p=G.players.find(q=>q.id==m.id);if(!p)return;
   (G.banned=G.banned||[]).push(p.uid);const c=conns[p.id];c&&c.open&&c.send({t:'kicked'});removePlayer(p.id,`Прогнали з лавки: ${p.name}`);return}
+ if(m.t=='rename'){const n=String(m.name||'').slice(0,20).trim();if(!n||n==me.name)return;const o=me.name;me.name=n;sys(`${o} тепер ${n}`);broadcast();return}
  if(m.t=='chat'){const text=String(m.text||'').slice(0,300).trim();if(text)sendAll({t:'chat',from:me.name,text});return}
  if(m.t=='start'){if((!r||r.over)&&G.players.length>=2){if(G.players.some(p=>p.score>=101))G.players.forEach(p=>p.score=0);
    deal();sys(`Роздали по 7. Починає ${nm(G.round.turn)}`);broadcast()}return}
@@ -305,19 +309,21 @@ function onMsg(m){if(!m||typeof m!='object')return;
 function addChat(m){const box=$('#msgs'),d=document.createElement('div');d.className='msg'+(m.sys?' sys':'');
  if(m.sys)d.textContent=m.text;else{const b=document.createElement('b');b.textContent=m.from+': ';d.appendChild(b);d.appendChild(document.createTextNode(m.text))}
  box.appendChild(d);while(box.children.length>120)box.firstChild.remove();box.scrollTop=box.scrollHeight}
+$('#renf').onsubmit=e=>{e.preventDefault();const n=$('#rni').value.trim().slice(0,20);$('#renf').classList.remove('on');if(!n||n==myName)return;myName=n;try{localStorage.lavkaName=n}catch(x){}$('#nm').value=n;send({t:'rename',name:n})};
+$('#rnx').onclick=()=>$('#renf').classList.remove('on');
 $('#cf').onsubmit=e=>{e.preventDefault();const v=$('#ci').value.trim();if(v){send({t:'chat',text:v});$('#ci').value=''}};
 
 
 function render(){if(!V)return;const myTurn=V.turn==myId&&V.started&&!V.over,hand=V.hand||[];
  const atT=V.started&&!V.over?V.players.filter(p=>p.n!=null):V.players.slice(0,4),q=V.players.filter(p=>!atT.includes(p));
- const seatH=p=>`<div class="seat ${p.id==V.turn&&!V.over&&V.started?'turn':''} ${p.off?'off':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}${p.id==V.host?' 🏠':''}<small>${p.score} очок${p.n!=null&&!V.over?' · '+p.n+' кіст.':''}${p.off?' · 📴 нема звʼязку':''}</small></span>${V.host==myId&&p.id!=myId?`<button class="kick ${armKick==p.id?'red':''}" data-kick="${esc(p.id)}">${armKick==p.id?'Прогнати?':'✕'}</button>`:''}</div>`;
+ const seatH=p=>`<div class="seat ${p.id==V.turn&&!V.over&&V.started?'turn':''} ${p.off?'off':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}${p.id==V.host?' 🏠':''}<small>${p.score} очок${p.n!=null&&!V.over?' · '+p.n+' кіст.':''}${p.off?' · 📴 нема звʼязку':''}</small></span>${p.id==myId?'<button class="ren" id="ren" aria-label="Змінити імʼя">✏️</button>':''}${V.host==myId&&p.id!=myId?`<button class="kick ${armKick==p.id?'red':''}" data-kick="${esc(p.id)}">${armKick==p.id?'Прогнати?':'✕'}</button>`:''}</div>`;
  $('#seats').innerHTML=`<span class="lbl">${V.over?'Наступна партія за столом':'За столом'}</span>${atT.map(seatH).join('')}`+(q.length?`<span class="lbl">На лавці, черга</span>${q.map(seatH).join('')}`:'');
  let st='';
  if(!V.started)st=`<span>На лавці ${V.players.length}/8, за стіл сідає ${Math.min(V.players.length,4)}. ${V.players.length<2?'Чекаємо хоч одного діда…':'Можна роздавати.'}</span>${V.players.length>=2?'<button id="go">Роздати</button>':''}`;
  else if(V.over){const o=V.over;st=`<span>${o.type=='left'?'Партнери розбіглись.':o.type=='fish'?'<b>РИБА!</b> Виграв '+esc(nmV(o.winner))+' +'+o.pts:'<b>ДОМІНО!</b> '+esc(nmV(o.winner))+' +'+o.pts}</span><button id="go">Ще раз</button>`}
  else st=`<span>${myTurn?'<b>Твій хід, забивай!</b>':'Ходить '+esc(nmV(V.turn))+((V.players.find(p=>p.id==V.turn)||{}).off?' (нема звʼязку — чекаємо)':'')}</span><span>Базар: ${V.bazar}</span>`;
  $('#status').innerHTML=st;
- document.querySelectorAll('.kick').forEach(b=>b.onclick=()=>{const id=b.dataset.kick;if(armKick==id){armKick=null;send({t:'kick',id})}else{armKick=id;render();setTimeout(()=>{if(armKick==id){armKick=null;render()}},4000)}});const go=$('#go');if(go)go.onclick=()=>send({t:'start'});
+ document.querySelectorAll('.kick').forEach(b=>b.onclick=()=>{const id=b.dataset.kick;if(armKick==id){armKick=null;send({t:'kick',id})}else{armKick=id;render();setTimeout(()=>{if(armKick==id){armKick=null;render()}},4000)}});const go=$('#go');if(go)go.onclick=()=>send({t:'start'});const rb=$('#ren');if(rb)rb.onclick=()=>{$('#rni').value=myName;$('#renf').classList.add('on');$('#rni').focus()};
  // chain
  const selT=sel!=null&&hand[sel],sides=selT?sidesFor(selT,V.chain):[];
  let ch=V.chain.map((t,i)=>{const isLast=V.last&&i==(V.chain.findIndex(c=>(c.a==V.last.t[0]&&c.b==V.last.t[1])||(c.a==V.last.t[1]&&c.b==V.last.t[0])));

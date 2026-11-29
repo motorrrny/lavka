@@ -282,8 +282,12 @@ function enter(code){roomCode=code;PREFIX=PREFIX0+SITE+'-';if(!inGame)$('#lerr')
 function startJoin(){const p=setupPeer();
  p.on('open',id=>{if(peer!==p)return;myId=id;connectHost()});
  p.on('error',e=>{if(peer!==p||kicked)return;if(!inGame&&e.type!='peer-unavailable')$('#lerr').textContent='Нема звʼязку ('+e.type+'), пробую ще…';retry()})}
+let waitN=0;
 function connectHost(){const c=peer.connect(PREFIX+roomCode,{reliable:true});hostConn=c;
- c.on('open',()=>{if(hostConn!==c)return;if(lostShown){addChat({sys:true,text:'Звʼязок є, ти знову на лавці'});lostShown=false}enterGame();c.send({t:'hello',name:myName,uid:UID})});
+ const to=setTimeout(()=>{if(hostConn!==c||c.open)return;waitN++;
+  if(!inGame)$('#lerr').textContent=waitN<2?'Хазяїн лавки не відповідає, пробую ще…':'Хазяїн лавки пропав (мабуть, закрив Телеграм). Чекаю ~хвилину, тоді лавку підхоплю я…';
+  retry();try{c.close()}catch(e){}},7000);
+ c.on('open',()=>{clearTimeout(to);waitN=0;if(hostConn!==c)return;if(lostShown){addChat({sys:true,text:'Звʼязок є, ти знову на лавці'});lostShown=false}enterGame();c.send({t:'hello',name:myName,uid:UID})});
  c.on('data',d=>{if(hostConn===c)onMsg(d)});
  const lost=()=>{if(hostConn===c)retry()};c.on('close',lost);c.on('error',lost)}
 function retry(){if(kicked||retryT)return;if(inGame&&!lostShown){addChat({sys:true,text:'Звʼязок з лавкою пропав — перепідключаюсь…'});lostShown=true}

@@ -39,9 +39,9 @@ button[disabled]{opacity:.45;cursor:default}
 .seat.off{opacity:.6}.seat .kick{min-height:34px;padding:0 10px;margin-left:4px;background:rgba(255,255,255,.18);box-shadow:none;font-size:14px}.seat .kick.red{background:var(--red)}
 .seat.turn{border-color:#f2b705}
 .seat small{display:block;opacity:.85;font-size:13px}
-.main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
-@media(max-width:860px){.main{grid-template-columns:minmax(0,1fr)}}
-.table{position:relative;border-radius:22px;padding:18px 14px 16px;min-height:340px;
+#game{max-width:760px;margin:0 auto}
+.main{display:flex;flex-direction:column;gap:12px}
+.table{position:relative;border-radius:22px;padding:14px 12px;min-height:300px;
  background:repeating-linear-gradient(90deg,var(--wood) 0 70px,var(--wood2) 70px 73px);box-shadow:inset 0 0 0 6px #7a4b24,0 14px 0 -4px #5c3819,0 18px 30px rgba(0,0,0,.35)}
 .status{background:rgba(29,26,22,.82);color:#fff;border-radius:12px;padding:8px 12px;display:flex;gap:10px;flex-wrap:wrap;align-items:center;justify-content:space-between}
 .status b{color:#f2b705}
@@ -65,8 +65,7 @@ button[disabled]{opacity:.45;cursor:default}
 .hand .t.sel{transform:translateY(-14px);box-shadow:0 0 0 4px var(--red),0 10px 12px rgba(0,0,0,.4)}
 .hand .t.no{opacity:.6;cursor:default}
 .hint{color:#fff;font-size:14px;opacity:.9}
-.chat{display:flex;flex-direction:column;height:520px;padding:12px}
-@media(max-width:860px){.chat{height:360px}}
+.chat{display:flex;flex-direction:column;height:320px;padding:12px}
 .msgs{flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding:2px 2px 8px}
 .msg{background:#f3ecdf;border-radius:12px;padding:6px 10px;overflow-wrap:anywhere}
 .msg b{font-weight:600;color:var(--bench)}
@@ -108,10 +107,7 @@ button[disabled]{opacity:.45;cursor:default}
  </section>
 
  <section id="game">
-  <div class="top">
-   <h1 style="font-size:clamp(26px,4vw,36px);margin:0">Лавка в парку</h1>
-   <div class="row"><span class="code" id="codeLbl"></span><button class="alt" id="copy">Скопіювати лінк</button><a id="tg" target="_blank" rel="noopener"><button>Кинути в ТГ</button></a></div>
-  </div>
+  <div hidden><span id="codeLbl"></span><button id="copy"></button><a id="tg"></a></div>
   <div class="seats" id="seats"></div>
   <div class="main">
    <div>

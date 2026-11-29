@@ -36,6 +36,7 @@ button[disabled]{opacity:.45;cursor:default}
 .seat{display:flex;align-items:center;gap:8px;background:var(--bench);color:#fff;border-radius:14px;padding:6px 12px 6px 6px;border:3px solid transparent;transition:border-color .15s}
 .seat .av{width:34px;height:34px;border-radius:50%;background:#f2e6cf;color:var(--ink);display:grid;place-items:center;font-weight:800;box-shadow:0 0 0 0 rgba(242,183,5,.8);transition:box-shadow .12s}
 .seat.talk .av{box-shadow:0 0 0 5px rgba(242,183,5,.85)}
+.seat.off{opacity:.6}.seat .kick{min-height:34px;padding:0 10px;margin-left:4px;background:rgba(255,255,255,.18);box-shadow:none;font-size:14px}.seat .kick.red{background:var(--red)}
 .seat.turn{border-color:#f2b705}
 .seat small{display:block;opacity:.85;font-size:13px}
 .main{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:14px}
@@ -152,6 +153,11 @@ let ac=null,localStream=null,muted=false,calls={},anals={};
 const QS=new URLSearchParams(location.search),okName=v=>/^[A-Za-z0-9_]{3,40}$/.test(v||'')?v:'';
 const BOT=okName(QS.get('bot')),APP=okName(QS.get('app'));
 const TG=window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData?Telegram.WebApp:null;
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
+const rnd=()=>'u'+Math.random().toString(36).slice(2,12);
+const TGU=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.user;
+const UID=TGU&&TGU.id?'tg'+TGU.id:(LS.get('lavkaUid')||(LS.set('lavkaUid',rnd()),LS.get('lavkaUid'))||rnd());
+let inGame=false,kicked=false,retryT=null,lostShown=false,armKick=null;
 
 /* ---------- helpers ---------- */
 const toast=t=>{const e=$('#toast');e.textContent=t;e.style.display='block';clearTimeout(toast.h);toast.h=setTimeout(()=>e.style.display='none',2500)};
@@ -189,15 +195,22 @@ function finish(w,type){const r=G.round;let pts=0;for(const id in r.hands)if(id!
 function sendAll(m){G.players.forEach(p=>p.id==myId?onMsg(m):conns[p.id]&&conns[p.id].open&&conns[p.id].send(m))}
 const sys=text=>sendAll({t:'chat',sys:true,text});
 function viewFor(id){const r=G.round;return{t:'state',host:myId,
- players:G.players.map(p=>({id:p.id,name:p.name,score:p.score,n:r&&r.hands[p.id]?r.hands[p.id].length:null})),
+ players:G.players.map(p=>({id:p.id,name:p.name,score:p.score,off:!!p.off,n:r&&r.hands[p.id]?r.hands[p.id].length:null})),
  chain:r?r.chain:[],bazar:r?r.bazar.length:0,turn:r?r.turn:null,over:r?r.over:null,last:r?r.last:null,
  hand:r&&r.hands[id]?r.hands[id]:null,started:!!r}}
-function broadcast(){G.players.forEach(p=>{const v=viewFor(p.id);p.id==myId?onMsg(v):conns[p.id]&&conns[p.id].open&&conns[p.id].send(v)})}
+function broadcast(){G.players.forEach(p=>{const v=viewFor(p.id);p.id==myId?onMsg(v):conns[p.id]&&conns[p.id].open&&conns[p.id].send(v)});
+ LS.set('lavkaHost_'+roomCode,JSON.stringify({t:Date.now(),uid:UID,G}))}
 function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.players.find(p=>p.id==from);
- if(m.t=='hello'){if(!me){if(G.players.length>=8){conns[from]&&conns[from].send({t:'full'});return}
-   const name=String(m.name||'Дід').slice(0,20).trim()||'Дід';G.players.push({id:from,name,score:0});sys(`${name} підсів на лавку`)}
+ if(m.t=='hello'){const uid=String(m.uid||from).slice(0,40),name=String(m.name||'Дід').slice(0,20).trim()||'Дід';
+  if((G.banned||[]).includes(uid)){conns[from]&&conns[from].send({t:'kicked'});return}
+  const p=G.players.find(q=>q.uid==uid);
+  if(p){if(p.id!=from)rebind(p.id,from);if(p.off){p.off=false;sys(`${p.name} повернувся на лавку`)}}
+  else if(!me){if(G.players.length>=8){conns[from]&&conns[from].send({t:'full'});return}
+   G.players.push({id:from,uid,name,score:0});sys(`${name} підсів на лавку`)}
   broadcast();return}
  if(!me)return;
+ if(m.t=='kick'){if(from!=myId||m.id==myId)return;const p=G.players.find(q=>q.id==m.id);if(!p)return;
+  (G.banned=G.banned||[]).push(p.uid);const c=conns[p.id];c&&c.open&&c.send({t:'kicked'});removePlayer(p.id,`Прогнали з лавки: ${p.name}`);return}
  if(m.t=='chat'){const text=String(m.text||'').slice(0,300).trim();if(text)sendAll({t:'chat',from:me.name,text});return}
  if(m.t=='start'){if((!r||r.over)&&G.players.length>=2){if(G.players.some(p=>p.score>=101))G.players.forEach(p=>p.score=0);
    deal();sys(`Роздали по 7. Починає ${nm(G.round.turn)}`);broadcast()}return}
@@ -211,10 +224,15 @@ function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.pl
   if(r.passes>=Object.keys(r.hands).length){let w=null,b=1e9;for(const id in r.hands){const s=sum(r.hands[id]);if(s<b){b=s;w=id}}finish(w,'fish')}else next()}
  else return;
  broadcast()}
-function leave(id){const i=G.players.findIndex(p=>p.id==id);if(i<0)return;const name=G.players[i].name,r=G.round;
+function rebind(o,n){const p=G.players.find(q=>q.id==o);if(p)p.id=n;delete conns[o];const r=G.round;if(!r)return;
+ if(r.hands[o]){r.hands[n]=r.hands[o];delete r.hands[o]}if(r.turn==o)r.turn=n;if(r.last&&r.last.by==o)r.last.by=n;
+ if(r.over){if(r.over.winner==o)r.over.winner=n;if(r.over.hands&&r.over.hands[o]){r.over.hands[n]=r.over.hands[o];delete r.over.hands[o]}}}
+function offline(id){const p=G.players.find(q=>q.id==id);delete conns[id];if(!p||p.id==myId||p.off)return;
+ p.off=true;sys(`${p.name} відвалився — чекаємо. Хазяїн може прогнати, якщо не вернеться`);broadcast()}
+function removePlayer(id,msg){const i=G.players.findIndex(p=>p.id==id);if(i<0)return;const r=G.round;
  if(r&&r.hands[id]&&!r.over){if(r.turn==id)next();delete r.hands[id];if(Object.keys(r.hands).length<2){r.over={type:'left',hands:r.hands}}}
  else if(r&&r.hands[id])delete r.hands[id];
- G.players.splice(i,1);delete conns[id];sys(`${name} пішов додому`);broadcast()}
+ G.players.splice(i,1);delete conns[id];sys(msg);broadcast()}
 
 /* ---------- networking ---------- */
 function send(m){isHost?handle(myId,m):hostConn&&hostConn.open&&hostConn.send(m)}
@@ -236,34 +254,46 @@ function watch(id,s){if(!ac)return;try{const src=ac.createMediaStreamSource(s),a
 setInterval(()=>{const buf=new Uint8Array(512);for(const id in anals){anals[id].getByteTimeDomainData(buf);let m=0;for(const v of buf)m=Math.max(m,Math.abs(v-128));
  const pid=id=='me'?myId:id,talk=m>14&&!(id=='me'&&muted);document.querySelectorAll('.seat').forEach(e=>{if(e.dataset.id==pid)e.classList.toggle('talk',talk)})}},120);
 
-function enterGame(){$('#lobby').style.display='none';$('#game').style.display='block';$('#codeLbl').textContent='Лавка '+roomCode;
+function enterGame(){inGame=true;$('#lobby').style.display='none';$('#game').style.display='block';$('#codeLbl').textContent='Лавка '+roomCode;
  try{history.replaceState(null,'','#'+roomCode)}catch(e){}
  const link=BOT&&APP?`https://t.me/${BOT}/${APP}?startapp=${roomCode}`:location.href.split('#')[0].split('?')[0]+(location.search||'')+'#'+roomCode;
  const share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Сідай на лавку, забиваємо козла 🁫');
  $('#tg').href=share;
  $('#tg').onclick=e=>{if(TG){e.preventDefault();try{TG.openTelegramLink(share)}catch(x){toast(link)}}};
  $('#copy').onclick=()=>navigator.clipboard.writeText(link).then(()=>toast('Лінк скопійовано')).catch(()=>toast(link))}
+$('#nm').addEventListener('keydown',e=>{if(e.key=='Enter'&&$('#cd').value.trim())$('#join').click()});
 function nameOk(){myName=$('#nm').value.trim().slice(0,20);if(!myName){$('#lerr').textContent='Назвись спочатку';return false}try{localStorage.lavkaName=myName}catch(e){}return true}
-$('#create').onclick=async()=>{if(!nameOk())return;$('#lerr').textContent='Ставлю лавку…';await getMic();
- const tryOpen=()=>{roomCode=genCode();const p=setupPeer(PREFIX+roomCode);
-  p.on('open',id=>{myId=id;isHost=true;G={players:[{id,name:myName,score:0}],round:null};
-   p.on('connection',c=>{conns[c.peer]=c;c.on('data',d=>handle(c.peer,d));c.on('close',()=>leave(c.peer));c.on('error',()=>leave(c.peer))});
-   enterGame();sys('Лавку поставлено. Кидай лінк своїм.');broadcast()});
-  p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();tryOpen()}else $('#lerr').textContent='Помилка: '+e.type})};
- tryOpen()};
-$('#join').onclick=async()=>{if(!nameOk())return;roomCode=$('#cd').value.trim().toUpperCase();if(!roomCode){$('#lerr').textContent='Введи код лавки';return}
- $('#lerr').textContent='Шукаю лавку…';await getMic();const p=setupPeer();
- p.on('open',id=>{myId=id;hostConn=p.connect(PREFIX+roomCode,{reliable:true});
-  hostConn.on('open',()=>{enterGame();hostConn.send({t:'hello',name:myName})});
-  hostConn.on('data',onMsg);
-  hostConn.on('close',()=>{addChat({sys:true,text:'Хазяїн лавки пішов — лавка зникла. Онови сторінку і постав нову.'})})});
- p.on('error',e=>{$('#lerr').textContent=e.type=='peer-unavailable'?'Такої лавки нема (або хазяїн пішов)':'Помилка: '+e.type})};
+function startHost(code,restored){roomCode=code;let tries=0;
+ const go=()=>{const p=setupPeer(PREFIX+code);
+  p.on('open',id=>{myId=id;isHost=true;
+   if(restored){G=restored;G.players.forEach(q=>{if(q.uid==UID){q.id=id;q.off=false}else q.off=true});if(G.round&&G.round.hands){}}
+   else G={players:[{id,uid:UID,name:myName,score:0}],round:null,banned:[]};
+   p.on('connection',c=>{conns[c.peer]=c;c.on('data',d=>handle(c.peer,d));const off=()=>{if(conns[c.peer]===c)offline(c.peer)};c.on('close',off);c.on('error',off)});
+   enterGame();sys(restored?'Лавку відновлено — діди зараз підтягнуться':'Лавку поставлено. Кидай лінк своїм.');broadcast()});
+  p.on('error',e=>{if(e.type=='unavailable-id'){p.destroy();if(restored){if(tries++<45){$('#lerr').textContent='Повертаю лавку…';setTimeout(go,2000)}else $('#lerr').textContent='Не вдалось повернути лавку — постав нову'}else startHost(genCode())}
+   else if(e.type!='peer-unavailable')$('#lerr').textContent='Помилка: '+e.type})};
+ go()}
+function startJoin(code){roomCode=code;LS.set('lavkaLast',JSON.stringify({c:code,t:Date.now()}));
+ $('#lerr').textContent='Сідаю на лавку '+code+'…';const p=setupPeer();
+ p.on('open',id=>{myId=id;connectHost()});
+ p.on('error',e=>{if(kicked)return;if(inGame)return retry();
+  $('#lerr').textContent=e.type=='peer-unavailable'?'Лавки '+code+' нема — хазяїн її закрив. Постав свою.':'Нема звʼязку ('+e.type+'), спробуй ще'})}
+function connectHost(){const c=peer.connect(PREFIX+roomCode,{reliable:true});hostConn=c;
+ c.on('open',()=>{if(hostConn!==c)return;if(lostShown){addChat({sys:true,text:'Звʼязок є, ти знову на лавці'});lostShown=false}enterGame();c.send({t:'hello',name:myName,uid:UID})});
+ c.on('data',d=>{if(hostConn===c)onMsg(d)});
+ const lost=()=>{if(hostConn===c)retry()};c.on('close',lost);c.on('error',lost)}
+function retry(){if(kicked||retryT)return;if(!lostShown){addChat({sys:true,text:'Звʼязок з лавкою пропав — перепідключаюсь…'});lostShown=true}
+ retryT=setTimeout(()=>{retryT=null;try{if(peer.disconnected)peer.reconnect()}catch(e){}connectHost()},3000)}
+$('#create').onclick=()=>{if(!nameOk())return;getMic();$('#lerr').textContent='Ставлю лавку…';startHost(genCode())};
+$('#join').onclick=()=>{if(!nameOk())return;const c=$('#cd').value.trim().toUpperCase();if(!c){$('#lerr').textContent='Введи код лавки';return}getMic();startJoin(c)};
 
 /* ---------- client ---------- */
 function onMsg(m){if(!m||typeof m!='object')return;
  if(m.t=='state'){V=m;const L=V.chain.length;if(L>lastLen)knock(V.last&&V.last.t[0]==V.last.t[1]);lastLen=V.started?L:0;
   if(V.turn!=myId)sel=null;render();syncCalls()}
  else if(m.t=='chat')addChat(m);
+ else if(m.t=='kicked'){kicked=true;hostConn=null;inGame=false;LS.del('lavkaLast');try{peer.destroy()}catch(e){}
+  $('#lerr').textContent='Тебе прогнали з лавки 🐐';$('#lobby').style.display='block';$('#game').style.display='none'}
  else if(m.t=='full'){$('#lerr').textContent='На лавці вже восьмеро, місць нема.';$('#lobby').style.display='block';$('#game').style.display='none'}}
 function addChat(m){const box=$('#msgs'),d=document.createElement('div');d.className='msg'+(m.sys?' sys':'');
  if(m.sys)d.textContent=m.text;else{const b=document.createElement('b');b.textContent=m.from+': ';d.appendChild(b);d.appendChild(document.createTextNode(m.text))}
@@ -273,13 +303,14 @@ $('#cf').onsubmit=e=>{e.preventDefault();const v=$('#ci').value.trim();if(v){sen
 
 function render(){if(!V)return;const myTurn=V.turn==myId&&V.started&&!V.over,hand=V.hand||[];
  const atT=V.started&&!V.over?V.players.filter(p=>p.n!=null):V.players.slice(0,4),q=V.players.filter(p=>!atT.includes(p));
- const seatH=p=>`<div class="seat ${p.id==V.turn&&!V.over&&V.started?'turn':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}<small>${p.score} очок${p.n!=null?' · '+p.n+' кіст.':''}</small></span></div>`;
- $('#seats').innerHTML=`<span class="lbl">За столом</span>${atT.map(seatH).join('')}`+(q.length?`<span class="lbl">На лавці, черга</span>${q.map(seatH).join('')}`:'');
+ const seatH=p=>`<div class="seat ${p.id==V.turn&&!V.over&&V.started?'turn':''} ${p.off?'off':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}<small>${p.score} очок${p.n!=null&&!V.over?' · '+p.n+' кіст.':''}${p.off?' · 📴 нема звʼязку':''}</small></span>${V.host==myId&&p.id!=myId?`<button class="kick ${armKick==p.id?'red':''}" data-kick="${esc(p.id)}">${armKick==p.id?'Прогнати?':'✕'}</button>`:''}</div>`;
+ $('#seats').innerHTML=`<span class="lbl">${V.over?'Наступна партія за столом':'За столом'}</span>${atT.map(seatH).join('')}`+(q.length?`<span class="lbl">На лавці, черга</span>${q.map(seatH).join('')}`:'');
  let st='';
  if(!V.started)st=`<span>На лавці ${V.players.length}/8, за стіл сідає ${Math.min(V.players.length,4)}. ${V.players.length<2?'Чекаємо хоч одного діда…':'Можна роздавати.'}</span>${V.players.length>=2?'<button id="go">Роздати</button>':''}`;
  else if(V.over){const o=V.over;st=`<span>${o.type=='left'?'Партнери розбіглись.':o.type=='fish'?'<b>РИБА!</b> Виграв '+esc(nmV(o.winner))+' +'+o.pts:'<b>ДОМІНО!</b> '+esc(nmV(o.winner))+' +'+o.pts}</span><button id="go">Ще раз</button>`}
- else st=`<span>${myTurn?'<b>Твій хід, забивай!</b>':'Ходить '+esc(nmV(V.turn))}</span><span>Базар: ${V.bazar}</span>`;
- $('#status').innerHTML=st;const go=$('#go');if(go)go.onclick=()=>send({t:'start'});
+ else st=`<span>${myTurn?'<b>Твій хід, забивай!</b>':'Ходить '+esc(nmV(V.turn))+((V.players.find(p=>p.id==V.turn)||{}).off?' (нема звʼязку — чекаємо)':'')}</span><span>Базар: ${V.bazar}</span>`;
+ $('#status').innerHTML=st;
+ document.querySelectorAll('.kick').forEach(b=>b.onclick=()=>{const id=b.dataset.kick;if(armKick==id){armKick=null;send({t:'kick',id})}else{armKick=id;render();setTimeout(()=>{if(armKick==id){armKick=null;render()}},4000)}});const go=$('#go');if(go)go.onclick=()=>send({t:'start'});
  // chain
  const selT=sel!=null&&hand[sel],sides=selT?sidesFor(selT,V.chain):[];
  let ch=V.chain.map((t,i)=>{const isLast=V.last&&i==(V.chain.findIndex(c=>(c.a==V.last.t[0]&&c.b==V.last.t[1])||(c.a==V.last.t[1]&&c.b==V.last.t[0])));
@@ -305,7 +336,13 @@ function pick(i){if(!(V.turn==myId&&V.started&&!V.over))return;const t=V.hand[i]
 try{$('#nm').value=localStorage.lavkaName||''}catch(e){}
 if(TG){try{TG.ready();TG.expand();const u=TG.initDataUnsafe&&TG.initDataUnsafe.user;if(u&&!$('#nm').value)$('#nm').value=(u.first_name||'').slice(0,20)}catch(e){}}
 const sp=TG&&TG.initDataUnsafe&&TG.initDataUnsafe.start_param;
-const h=(sp||location.hash.slice(1)).toUpperCase();if(/^[A-Z0-9]{4,6}$/.test(h)){$('#cd').value=h;$('#join').classList.remove('alt');$('#create').classList.add('alt')}
+const h=(sp||location.hash.slice(1)).toUpperCase(),fresh=o=>o&&Date.now()-o.t<12*3600e3,J=k=>{try{return JSON.parse(LS.get(k)||'null')}catch(e){return null}};
+document.addEventListener('pointerdown',()=>getMic(),{once:true});
+if(/^[A-Z0-9]{4,6}$/.test(h)){$('#cd').value=h;$('#join').classList.remove('alt');$('#create').classList.add('alt');
+ const hs=J('lavkaHost_'+h);myName=$('#nm').value.trim().slice(0,20);
+ if(myName){if(fresh(hs)&&hs.uid==UID){$('#lerr').textContent='Повертаю твою лавку…';startHost(h,hs.G)}else startJoin(h)}
+ else{$('#lerr').textContent='Назвись — і одразу сядеш за стіл';$('#nm').focus()}}
+else{const l=J('lavkaLast');if(fresh(l)){$('#cd').value=l.c;$('#lerr').textContent='Твоя остання лавка: '+l.c+' — тисни «Підсісти»'}}
 }
 </script>
 </body>

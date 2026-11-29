@@ -138,7 +138,7 @@ button[disabled]{opacity:.45;cursor:default}
   <div class="main">
    <form id="renf"><input id="rni" maxlength="20" placeholder="Нове імʼя" autocomplete="off"><button>Ок</button><button type="button" class="alt" id="rnx">✕</button></form>
    <div class="seats" id="seats"></div>
-   <div class="invite"><span class="code" id="codeLbl"></span><a id="tg" target="_blank" rel="noopener"><button>Позвати в ТГ</button></a><button class="alt" id="copy">Лінк</button></div>
+   <div class="invite"><span class="code" id="codeLbl"></span><a id="tg" target="_blank" rel="noopener"><button>Позвати в ТГ</button></a><button id="copy" hidden></button></div>
    <div class="picker" id="picker"></div>
    <div class="table">
     <div class="status" id="status"></div>
@@ -153,7 +153,7 @@ button[disabled]{opacity:.45;cursor:default}
    <div class="card chat">
     <div class="voice"><span>🎙 Говоримо у войс-чаті групи, тут — гра і чат</span></div>
     <div class="msgs" id="msgs"></div>
-    <form id="cf"><input id="ci" maxlength="300" placeholder="Сказати щось мудре…" autocomplete="off"><button>➤</button></form>
+    <form id="cf"><input id="ci" maxlength="300" placeholder="Ляпни щось мудре…" autocomplete="off"><button>➤</button></form>
    </div>
    <div class="leave"><button class="alt" id="stand">Встати з-за столу</button><button class="alt" id="bye">Піти з лавки</button></div>
   </div>
@@ -174,7 +174,7 @@ let peer,isHost=false,hostConn=null,conns={},myId=null,myName='',roomCode='';
 let G=null,V=null,sel=null,lastLen=0;
 let ac=null,localStream=null,muted=false,calls={},anals={};
 const QS=new URLSearchParams(location.search),okName=v=>/^[A-Za-z0-9_]{3,40}$/.test(v||'')?v:'';
-const BOT=okName(QS.get('bot')),APP=okName(QS.get('app'));
+const BOT=okName(QS.get('bot'))||'lavka_park_bot',APP=okName(QS.get('app')||QS.get('amp;app'))||'lavka';
 const TG=window.Telegram&&Telegram.WebApp&&Telegram.WebApp.initData?Telegram.WebApp:null;
 const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 const rnd=()=>'u'+Math.random().toString(36).slice(2,12);
@@ -291,7 +291,7 @@ const NR={
 
 /* ---------- HOST: game logic ---------- */
 function deal(){const tiles=[];for(let i=0;i<=6;i++)for(let j=i;j<=6;j++)tiles.push([i,j]);shuffle(tiles);
- const hands={},seated=G.players.filter(p=>!p.off).slice(0,4);seated.forEach(p=>hands[p.id]=tiles.splice(0,7));
+ const hands={},seated=G.players.filter(p=>!p.off&&!p.watch).slice(0,4);seated.forEach(p=>hands[p.id]=tiles.splice(0,7));
  let best=-1,st=seated[0].id;
  seated.forEach(p=>hands[p.id].forEach(t=>{const v=t[0]==t[1]?100+t[0]:t[0]+t[1];if(v>best){best=v;st=p.id}}));
  G.round={chain:[],bazar:tiles,hands,turn:st,passes:0,over:null,last:null}}
@@ -300,14 +300,14 @@ function next(){const r=G.round,ids=G.players.filter(p=>r.hands[p.id]).map(p=>p.
 function finish(w,type){const r=G.round;let pts=0;for(const id in r.hands)if(id!=w)pts+=sum(r.hands[id]);
  const p=G.players.find(p=>p.id==w);if(p)p.score+=pts;
  r.over={winner:w,type,pts,hands:JSON.parse(JSON.stringify(r.hands))};
- sys(type=='fish'?`🐟 РИБА! Найменше очок у ${nm(w)}, +${pts}`:`${nm(w)} — ДОМІНО! +${pts}`);
+ sys(type=='fish'?`🐟 РИБА, нахуй! Найменше очок у ${nm(w)}, +${pts}`:`${nm(w)} — ДОМІНО, нахуй! +${pts}`);
  if(p&&p.score>=101)sys(`${p.name} набрав ${p.score} — партія! Решта — козли 🐐`);
  if(G.players.length>4){let lo=null,mx=-1;for(const id in r.hands)if(id!=w){const s=sum(r.hands[id]);if(s>mx){mx=s;lo=id}}
-  const i=G.players.findIndex(p=>p.id==lo);if(i>=0){const [q]=G.players.splice(i,1);G.players.push(q);sys(`${q.name} встає з-за столу (${mx} очок на руках), сідає ${G.players[3].name}`)}}}
+  const i=G.players.findIndex(p=>p.id==lo);if(i>=0){const [q]=G.players.splice(i,1);G.players.push(q);sys(`${q.name} встає, бо обісрався (${mx} очок на руках), сідає ${G.players[3].name}`)}}}
 function sendAll(m){G.players.forEach(p=>p.id==myId?onMsg(m):conns[p.id]&&conns[p.id].open&&conns[p.id].send(m))}
 const sys=text=>sendAll({t:'chat',sys:true,text});
 function viewFor(id){const r=G.round,gm=G.game||'domino',B=G.bg;
- const pl=G.players.map(p=>({id:p.id,name:p.name,score:p.score,wins:p.wins||0,off:!!p.off,n:gm=='domino'&&r&&r.hands[p.id]?r.hands[p.id].length:null}));
+ const pl=G.players.map(p=>({id:p.id,name:p.name,score:p.score,wins:p.wins||0,off:!!p.off,watch:!!p.watch,n:gm=='domino'&&r&&r.hands[p.id]?r.hands[p.id].length:null}));
  if(gm!='domino')return{t:'state',host:myId,game:gm,players:pl,bg:B,started:!!B,over:B?B.over:null,turn:B&&!B.over?B[B.s.turn]:null,chain:[],bazar:0,hand:null,last:null,bk:id==myId?null:G};
  return{t:'state',host:myId,game:gm,
  players:pl,
@@ -315,18 +315,18 @@ function viewFor(id){const r=G.round,gm=G.game||'domino',B=G.bg;
  hand:r&&r.hands[id]?r.hands[id]:null,started:!!r,bk:id==myId?null:G}}
 function broadcast(){G.players.forEach(p=>{const v=viewFor(p.id);p.id==myId?onMsg(v):conns[p.id]&&conns[p.id].open&&conns[p.id].send(v)});
  LS.set('lavkaHost_'+roomCode,JSON.stringify({t:Date.now(),uid:UID,G}))}
-function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.players.find(p=>p.id==from);
+function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.players.find(p=>p.id==from);if(me)me.seen=Date.now();if(m.t=='pong')return;
  if(m.t=='hello'){const uid=String(m.uid||from).slice(0,40),name=String(m.name||'Дід').slice(0,20).trim()||'Дід';
   if((G.banned||[]).includes(uid)){conns[from]&&conns[from].send({t:'kicked'});return}
   const p=G.players.find(q=>q.uid==uid);
   if(p&&p.id!=from){
    if(p.id==myId){if(otherTab()){dupOut('Лавку відкрито в іншому вікні — тут закрито');return}conns[from]&&conns[from].send({t:'dup',host:1});return}
    const oc=conns[p.id];
-   if(oc&&oc.open&&!p.off&&!m.force){conns[from]&&conns[from].send({t:'dup'});return}
+   if(oc&&oc.open&&!p.off&&!m.force&&Date.now()-(p.seen||0)<7000){conns[from]&&conns[from].send({t:'dup'});return}
    if(oc&&oc.open){try{oc.send({t:'dup',moved:1})}catch(e){}setTimeout(()=>{try{oc.close()}catch(e){}},400)}}
-  if(p){if(p.id!=from)rebind(p.id,from);if(m.name&&p.name!=name)p.name=name;if(p.off){p.off=false;sys(`${p.name} повернувся на лавку`)}}
+  if(p){p.seen=Date.now();if(p.id!=from)rebind(p.id,from);if(m.name&&p.name!=name)p.name=name;if(p.off){p.off=false;sys(`${p.name} повернувся, падла`)}}
   else if(!me){if(G.players.length>=8){conns[from]&&conns[from].send({t:'full'});return}
-   G.players.push({id:from,uid,name,score:0});sys(`${name} підсів на лавку`)}
+   G.players.push({id:from,uid,name,score:0,seen:Date.now()});sys(`${name} приперся на лавку`)}
   broadcast();return}
  if(!me)return;
  if(m.t=='kick'){if(from!=myId||m.id==myId)return;const p=G.players.find(q=>q.id==m.id);if(!p)return;
@@ -334,22 +334,23 @@ function handle(from,m){if(!m||typeof m!='object')return;const r=G.round,me=G.pl
  if(m.t=='rename'){const n=String(m.name||'').slice(0,20).trim();if(!n||n==me.name)return;const o=me.name;me.name=n;sys(`${o} тепер ${n}`);broadcast();return}
  if(m.t=='game'){if(gameOn()||!GN[m.g]||m.g==(G.game||'domino'))return;G.game=m.g;G.round=null;G.bg=null;sys(`${me.name} вибрав гру: ${GN[m.g]}`);broadcast();return}
  if(m.t=='stand'||m.t=='bye'){quit(me,m.t=='bye');return}
+ if(m.t=='sit'){if(!me.watch)return;me.watch=false;const i=G.players.indexOf(me);G.players.splice(i,1);G.players.push(me);sys(`${me.name} знову сів за стіл`);broadcast();return}
  if(m.t=='chat'){const text=String(m.text||'').slice(0,300).trim();if(text)sendAll({t:'chat',from:me.name,text});return}
- if(m.t=='start'&&G.game&&G.game!='domino'){if((!G.bg||G.bg.over)&&G.players.filter(p=>!p.off).length>=2){startBG();broadcast()}return}
+ if(m.t=='start'&&G.game&&G.game!='domino'){if((!G.bg||G.bg.over)&&G.players.filter(p=>!p.off&&!p.watch).length>=2){startBG();broadcast()}return}
  if(m.t=='mv'||m.t=='resign'||m.t=='peace'){const B=G.bg;if(!B||B.over)return;const col=B.w==from?'w':B.b==from?'b':null;if(!col)return;
-  if(m.t=='resign')finishBG(B[OP(col)],`${me.name} здався. Виграв ${nm(B[OP(col)])}`);
-  else if(m.t=='peace'){if(B.peace&&B.peace!=from)finishBG(null,'Мир — нічия 🤝');else if(!B.peace){B.peace=from;sys(`${me.name} пропонує нічию`)}else return}
+  if(m.t=='resign')finishBG(B[OP(col)],`${me.name} здався, ссикло. Виграв ${nm(B[OP(col)])}`);
+  else if(m.t=='peace'){if(B.peace&&B.peace!=from)finishBG(null,'Мир, дружба, жуйка — нічия 🤝');else if(!B.peace){B.peace=from;sys(`${me.name} пропонує нічию, бо ссить`)}else return}
   else{if(B.s.turn!=col||!BGM[B.g](B,col,m))return;B.peace=null}
   broadcast();return}
- if(m.t=='start'){if((!r||r.over)&&G.players.filter(p=>!p.off).length>=2){if(G.players.some(p=>p.score>=101))G.players.forEach(p=>p.score=0);
-   deal();sys(`Роздали по 7. Починає ${nm(G.round.turn)}`);broadcast()}return}
+ if(m.t=='start'){if((!r||r.over)&&G.players.filter(p=>!p.off&&!p.watch).length>=2){if(G.players.some(p=>p.score>=101))G.players.forEach(p=>p.score=0);
+   deal();sys(`Роздали по 7, хуярте. Починає ${nm(G.round.turn)}`);broadcast()}return}
  if(!r||r.over||r.turn!=from)return;
  const hand=r.hands[from],can=hand.some(t=>sidesFor(t,r.chain).length);
  if(m.t=='play'){const t=hand[m.i|0];if(!t||!sidesFor(t,r.chain).includes(m.side))return;
   hand.splice(m.i|0,1);place(t,m.side,r.chain);r.passes=0;r.last={by:from,t};
   if(!hand.length)finish(from,'domino');else next()}
  else if(m.t=='draw'){if(can||!r.bazar.length)return;hand.push(r.bazar.pop())}
- else if(m.t=='pass'){if(can||r.bazar.length)return;r.passes++;sys(`${me.name}: пас`);
+ else if(m.t=='pass'){if(can||r.bazar.length)return;r.passes++;sys(`${me.name}: пас, бляха`);
   if(r.passes>=Object.keys(r.hands).length){let w=null,b=1e9;for(const id in r.hands){const s=sum(r.hands[id]);if(s<b){b=s;w=id}}finish(w,'fish')}else next()}
  else return;
  broadcast()}
@@ -357,7 +358,7 @@ function rebind(o,n){const p=G.players.find(q=>q.id==o);if(p)p.id=n;delete conns
  if(r.hands[o]){r.hands[n]=r.hands[o];delete r.hands[o]}if(r.turn==o)r.turn=n;if(r.last&&r.last.by==o)r.last.by=n;
  if(r.over){if(r.over.winner==o)r.over.winner=n;if(r.over.hands&&r.over.hands[o]){r.over.hands[n]=r.over.hands[o];delete r.over.hands[o]}}}
 function offline(id){const p=G.players.find(q=>q.id==id);delete conns[id];if(!p||p.id==myId||p.off)return;
- p.off=true;sys(`${p.name} відвалився — чекаємо. Хазяїн може прогнати, якщо не вернеться`);broadcast()}
+ p.off=true;sys(`${p.name} відвалився, сука. Чекаємо — не вернеться, хазяїн прожене нахуй`);broadcast()}
 function removePlayer(id,msg){const i=G.players.findIndex(p=>p.id==id);if(i<0)return;const r=G.round,B=G.bg;
  if(B&&!B.over&&(B.w==id||B.b==id)){const o=B[B.w==id?'b':'w'];B.over={winner:o,text:`Суперник пішов. Виграв ${nm(o)}`};const q=G.players.find(x=>x.id==o);if(q)q.wins=(q.wins||0)+1}
  if(r&&r.hands[id]&&!r.over){if(r.turn==id)next();delete r.hands[id];if(Object.keys(r.hands).length<2){r.over={type:'left',hands:r.hands}}}
@@ -365,29 +366,29 @@ function removePlayer(id,msg){const i=G.players.findIndex(p=>p.id==id);if(i<0)re
  G.players.splice(i,1);delete conns[id];sys(msg);broadcast()}
 
 const gameOn=()=>!!((G.round&&!G.round.over)||(G.bg&&!G.bg.over));
-function startBG(){const on=G.players.filter(p=>!p.off),[a,b]=on;G.n=(G.n||0)+1;const[w,k]=G.n%2?[a,b]:[b,a];
+function startBG(){const on=G.players.filter(p=>!p.off&&!p.watch),[a,b]=on;G.n=(G.n||0)+1;const[w,k]=G.n%2?[a,b]:[b,a];
  const s=G.game=='checkers'?CK.init():G.game=='chess'?CH.init():NR.init();
  G.bg={g:G.game,w:w.id,b:k.id,s,over:null,last:null,peace:null};
  if(G.game=='nardy')s.turn=Math.random()<.5?'w':'b';
  sys(`${GN[G.game]}: білими ${w.name}, чорними ${k.name}.${G.game=='nardy'?' Починає '+nm(G.bg[s.turn]):''}`);
  if(G.game=='nardy')nrRoll(G.bg)}
 function nrRoll(B){const s=B.s;for(let g=0;g<30;g++){const a=1+Math.random()*6|0,b=1+Math.random()*6|0;s.roll=[a,b];s.dice=a==b?[a,a,a,a]:[a,b];
- if(NR.allowed(s,s.turn).length)return;sys(`${nm(B[s.turn])} кинув ${a}:${b} — ходу нема`);s.turn=OP(s.turn)}}
+ if(NR.allowed(s,s.turn).length)return;sys(`${nm(B[s.turn])} кинув ${a}:${b} — хуй тобі, а не хід`);s.turn=OP(s.turn)}}
 function finishBG(w,text,pts=1){const B=G.bg;B.over={winner:w,text};B.peace=null;
  if(w){const p=G.players.find(q=>q.id==w);if(p)p.wins=(p.wins||0)+pts}
  sys(text);
- if(G.players.filter(p=>!p.off).length>2){const lo=w?B[B.w==w?'b':'w']:B.w,i=G.players.findIndex(p=>p.id==lo);
+ if(G.players.filter(p=>!p.off&&!p.watch).length>2){const lo=w?B[B.w==w?'b':'w']:B.w,i=G.players.findIndex(p=>p.id==lo);
   if(i>=0){const[q]=G.players.splice(i,1);G.players.push(q);const nx=G.players.filter(p=>!p.off&&p.id!=w&&p.id!=lo)[0];if(nx)sys(`${q.name} встає, за дошку сідає ${nx.name}`)}}}
 const BGM={
  checkers(B,col,m){if(!Array.isArray(m.path))return false;const mv=CK.paths(B.s,col).find(p=>p.path.length==m.path.length&&p.path.every((x,i)=>x===m.path[i]));if(!mv)return false;
-  B.s=CK.apply(B.s,mv);B.last=mv.path;if(!CK.paths(B.s,OP(col)).length)finishBG(B[col],`${nm(B[col])} виграв — у суперника ${B.s.b.some(x=>CK.own(x,OP(col)))?'нема ходу':'не лишилось шашок'}`);return true},
+  B.s=CK.apply(B.s,mv);B.last=mv.path;if(!CK.paths(B.s,OP(col)).length)finishBG(B[col],`${nm(B[col])} виграв — суперник в жопі: ${B.s.b.some(x=>CK.own(x,OP(col)))?'нема ходу':'не лишилось шашок'}`);return true},
  chess(B,col,m){const mv=CH.legal(B.s,col).find(x=>x.f===m.f&&x.t===m.to&&(x.pr||'')===(m.pr||''));if(!mv)return false;
   B.s=CH.apply(B.s,mv);B.last=[mv.f,mv.t];
-  if(!CH.legal(B.s,OP(col)).length){if(CH.check(B.s))finishBG(B[col],`МАТ! ${nm(B[col])} виграв`);else finishBG(null,'ПАТ — нічия')}
+  if(!CH.legal(B.s,OP(col)).length){if(CH.check(B.s))finishBG(B[col],`МАТ, бля! ${nm(B[col])} розʼїбав суперника`);else finishBG(null,'ПАТ — нічия')}
   else if(CH.bare(B.s.b))finishBG(null,'Нічия — нема чим матувати');return true},
  nardy(B,col,m){const mv=NR.allowed(B.s,col).find(x=>x.f===m.f&&x.d===m.d);if(!mv)return false;
   B.s=NR.apply(B.s,col,mv);B.last=mv;
-  if(B.s.off[col]==15){const mars=B.s.off[OP(col)]==0;finishBG(B[col],`${nm(B[col])} виграв${mars?' з МАРСОМ (+2)':''}`,mars?2:1);return true}
+  if(B.s.off[col]==15){const mars=B.s.off[OP(col)]==0;finishBG(B[col],`${nm(B[col])} виграв${mars?' з МАРСОМ, розʼїбав вщент (+2)':''}`,mars?2:1);return true}
   if(!NR.allowed(B.s,col).length){B.s.turn=OP(col);nrRoll(B)}return true}
 };
 function quit(p,bye){const B=G.bg,r=G.round;
@@ -395,7 +396,7 @@ function quit(p,bye){const B=G.bg,r=G.round;
  if(B&&!B.over&&(B.w==p.id||B.b==p.id))finishBG(B[B.w==p.id?'b':'w'],`${p.name} встав з-за дошки. Виграв ${nm(B[B.w==p.id?'b':'w'])}`);
  if(bye){removePlayer(p.id,`${p.name} пішов з лавки`);return}
  if(r&&r.hands[p.id]&&!r.over){if(r.turn==p.id)next();delete r.hands[p.id];if(Object.keys(r.hands).length<2)r.over={type:'left',hands:r.hands}}
- const i=G.players.indexOf(p);G.players.splice(i,1);G.players.push(p);sys(`${p.name} встав з-за столу, сидить на лавці`);broadcast()}
+ if(p.watch)return;p.watch=true;const i=G.players.indexOf(p);G.players.splice(i,1);G.players.push(p);sys(`${p.name} встав з-за столу, пиздить збоку`);broadcast()}
 
 /* ---------- одне вікно на діда ---------- */
 const TAB=rnd();let tabT=0,forceNext=false;
@@ -430,7 +431,7 @@ function enterGame(){inGame=true;tabLock();$('#lobby').style.display='none';$('#
  const dflt=false;$('#codeLbl').textContent='Стіл '+roomCode;
  const base=location.href.split('#')[0];
  const link=BOT&&APP?`https://t.me/${BOT}/${APP}`+(dflt?'':`?startapp=${roomCode}`):base+(dflt?'':'#'+roomCode);
- const share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Сідай за мій стіл на лавці 🁫');
+ const share='https://t.me/share/url?url='+encodeURIComponent(link)+'&text='+encodeURIComponent('Ану діди, бігом на лавку! 🎲');
  $('#tg').href=share;
  $('#tg').onclick=e=>{if(TG){e.preventDefault();try{TG.openTelegramLink(share)}catch(x){toast(link)}}};
  $('#copy').onclick=()=>navigator.clipboard.writeText(link).then(()=>toast('Лінк скопійовано')).catch(()=>toast(link))}
@@ -452,7 +453,7 @@ function enter(code,again){roomCode=code;PREFIX=PREFIX0+SITE+'-';if(!inGame&&!ag
   else G={players:[{id,uid:UID,name:myName,score:0}],round:null,banned:[]};
   p.on('connection',c=>{conns[c.peer]=c;c.on('data',d=>handle(c.peer,d));const off=()=>{if(conns[c.peer]===c)offline(c.peer)};c.on('close',off);c.on('error',off)});
   enterGame();if(lostShown){lostShown=false}
-  sys(how=='new'?`${myName} поставив стіл. Кличте пацанів кнопкою «Позвати в ТГ»`:'Стіл відновлено — діди зараз підтягнуться');broadcast()});
+  sys(how=='new'?`${myName} поставив стіл. Кличте дідів кнопкою «Позвати в ТГ», хулі сидите`:'Стіл відновлено — діди зараз підтягнуться');broadcast()});
  p.on('error',e=>{if(peer!==p)return;
   if(e.type=='unavailable-id'){try{p.destroy()}catch(x){}if(!inGame)$('#lerr').textContent='Відновлюю твій стіл… (сервер ще тримає старе вікно, до хвилини)';retry()}
   else if(!isHost)retry();
@@ -460,13 +461,18 @@ function enter(code,again){roomCode=code;PREFIX=PREFIX0+SITE+'-';if(!inGame&&!ag
 function startJoin(){const p=setupPeer();
  p.on('open',id=>{if(peer!==p)return;myId=id;connectHost()});
  p.on('error',e=>{if(peer!==p||kicked)return;if(!inGame)$('#lerr').textContent=e.type=='peer-unavailable'?'Хазяїна стола зараз нема в мережі — чекаю, поки зайде…':'Нема звʼязку ('+e.type+'), пробую ще…';retry()})}
-let waitN=0;
+let waitN=0,lastHost=0;
+/* пульс: хазяїн пінгує, хто мовчить 10с — відвалився; гравець без хазяїна 9с — перепідключається */
+setInterval(()=>{if(!inGame)return;const now=Date.now();
+ if(isHost&&G){G.players.forEach(p=>{if(p.id==myId)return;const c=conns[p.id];if(c&&c.open)try{c.send({t:'ping'})}catch(e){}
+   if(!p.off&&p.seen&&now-p.seen>10000){try{c&&c.close()}catch(e){}offline(p.id)}})}
+ else if(!isHost&&hostConn&&hostConn.open&&now-lastHost>9000){const c=hostConn;hostConn=null;try{c.close()}catch(e){}retry()}},3000);
 function connectHost(){const c=peer.connect(PREFIX+roomCode,{reliable:true});hostConn=c;
  const to=setTimeout(()=>{if(hostConn!==c||c.open)return;waitN++;
-  if(!inGame)$('#lerr').textContent='Хазяїн стола не відповідає (мабуть, закрив Телеграм) — чекаю…';
+  if(!inGame)$('#lerr').textContent='Хазяїн стола не відповідає — певно, сре. Чекаю…';
   retry();try{c.close()}catch(e){}},7000);
- c.on('open',()=>{clearTimeout(to);waitN=0;if(hostConn!==c)return;if(lostShown){addChat({sys:true,text:'Звʼязок є, ти знову на лавці'});lostShown=false}enterGame();c.send({t:'hello',name:myName,uid:UID,force:forceNext});forceNext=false});
- c.on('data',d=>{if(hostConn===c)onMsg(d)});
+ c.on('open',()=>{clearTimeout(to);waitN=0;lastHost=Date.now();if(hostConn!==c)return;if(lostShown){addChat({sys:true,text:'Звʼязок є, ти знову на лавці'});lostShown=false}enterGame();c.send({t:'hello',name:myName,uid:UID,force:forceNext});forceNext=false});
+ c.on('data',d=>{if(hostConn!==c)return;lastHost=Date.now();if(d&&d.t=='ping'){try{c.send({t:'pong'})}catch(e){}return}onMsg(d)});
  const lost=()=>{if(hostConn===c)retry()};c.on('close',lost);c.on('error',lost)}
 function retry(){if(kicked||retryT)return;if(inGame&&!lostShown){addChat({sys:true,text:'Звʼязок зі столом пропав — чекаю хазяїна…'});lostShown=true}
  retryT=setTimeout(()=>{retryT=null;enter(roomCode,true)},1500+Math.random()*2500)}
@@ -481,9 +487,9 @@ function onMsg(m){if(!m||typeof m!='object')return;
   if(V.turn!=myId)sel=null;bgSel=null;promo=null;render();syncCalls()}
  else if(m.t=='chat')addChat(m);
  else if(m.t=='kicked'){kicked=true;hostConn=null;inGame=false;LS.del('lavkaLast');try{peer.destroy()}catch(e){}
-  $('#lerr').textContent='Тебе прогнали з лавки 🐐';$('#lobby').style.display='block';$('#game').style.display='none'}
+  $('#lerr').textContent='Тебе нахуй прогнали з лавки 🐐';$('#lobby').style.display='block';$('#game').style.display='none'}
  else if(m.t=='dup'){dupOut(m.moved?'Ти відкрив лавку в іншому вікні — тут закрито':m.host?'Лавку тримає твоє інше вікно чи телефон — грай там':'Ти вже сидиш на лавці в іншому вікні. Хочеш тут — тисни «Сісти тут»',!m.host)}
- else if(m.t=='closed'){dupOut('Хазяїн закрив стіл. Створи свій або чекай нове запрошення');LS.del('lavkaLast');ROOM='';showJoin()}
+ else if(m.t=='closed'){dupOut('Хазяїн закрив стіл нахуй. Створи свій або чекай нове запрошення');LS.del('lavkaLast');ROOM='';showJoin()}
  else if(m.t=='full'){$('#lerr').textContent='На лавці вже восьмеро, місць нема.';$('#lobby').style.display='block';$('#game').style.display='none'}}
 function addChat(m){const box=$('#msgs'),d=document.createElement('div');d.className='msg'+(m.sys?' sys':'');
  if(m.sys)d.textContent=m.text;else{const b=document.createElement('b');b.textContent=m.from+': ';d.appendChild(b);d.appendChild(document.createTextNode(m.text))}
@@ -495,12 +501,12 @@ $('#cf').onsubmit=e=>{e.preventDefault();const v=$('#ci').value.trim();if(v){sen
 
 let bgSel=null,promo=null,armRes=false,armBye=false,bgClick=null;
 const myColor=()=>V.bg?(V.bg.w==myId?'w':V.bg.b==myId?'b':null):null;
-function render(){if(!V)return;const gm=V.game||'domino',dom=gm=='domino',active=!!(V.started&&!V.over),on=V.players.filter(p=>!p.off);
+function render(){if(!V)return;const gm=V.game||'domino',dom=gm=='domino',active=!!(V.started&&!V.over),on=V.players.filter(p=>!p.off&&!p.watch);
  const atT=active?(dom?V.players.filter(p=>p.n!=null):V.players.filter(p=>p.id==V.bg.w||p.id==V.bg.b)):on.slice(0,dom?4:2),q=V.players.filter(p=>!atT.includes(p));
- const seatH=p=>`<div class="seat ${p.id==V.turn&&active?'turn':''} ${p.off?'off':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}${p.id==V.host?' 🏠':''}<small>${dom?p.score+' очок'+(p.n!=null&&!V.over?' · '+p.n+' кіст.':''):'🏆 '+p.wins+(active&&atT.includes(p)?' · '+(p.id==V.bg.w?'білі':'чорні'):'')}${p.off?' · 📴 нема звʼязку':''}</small></span>${p.id==myId?'<button class="ren" id="ren" aria-label="Змінити імʼя">✏️</button>':''}${V.host==myId&&p.id!=myId?`<button class="kick ${armKick==p.id?'red':''}" data-kick="${esc(p.id)}">${armKick==p.id?'Прогнати?':'✕'}</button>`:''}</div>`;
- $('#seats').innerHTML=`<span class="lbl">${dom?'За столом':'За дошкою'}</span>${atT.map(seatH).join('')}`+(q.length?`<span class="lbl">На лавці, дивляться</span>${q.map(seatH).join('')}`:'');
+ const seatH=p=>`<div class="seat ${p.id==V.turn&&active?'turn':''} ${p.off?'off':''}" data-id="${esc(p.id)}"><span class="av">${esc(p.name[0]||'?').toUpperCase()}</span><span>${esc(p.name)}${p.id==myId?' (ти)':''}${p.id==V.host?' 🏠':''}<small>${dom?p.score+' очок'+(p.n!=null&&!V.over?' · '+p.n+' кіст.':''):'🏆 '+p.wins+(active&&atT.includes(p)?' · '+(p.id==V.bg.w?'білі':'чорні'):'')}${p.watch?' · 👀 дивиться':''}${p.off?' · 📴 нема звʼязку':''}</small></span>${p.id==myId?'<button class="ren" id="ren" aria-label="Змінити імʼя">✏️</button>':''}${V.host==myId&&p.id!=myId?`<button class="kick ${armKick==p.id?'red':''}" data-kick="${esc(p.id)}">${armKick==p.id?'Прогнати?':'✕'}</button>`:''}</div>`;
+ $('#seats').innerHTML=`<span class="lbl">${dom?'За столом':'За дошкою'}</span>${atT.map(seatH).join('')}`+(q.length?`<span class="lbl">На лавці, черга і глядачі</span>${q.map(seatH).join('')}`:'');
  $('#picker').innerHTML=active?'':Object.keys(GN).map(k=>`<button class="${k==gm?'':'alt'}" data-g="${k}">${GN[k]}</button>`).join('');
- $('#stand').style.display=atT.some(p=>p.id==myId)?'':'none';
+ const meP=V.players.find(p=>p.id==myId)||{};$('#stand').textContent=meP.watch?'Сісти за стіл':'Встати з-за столу';$('#stand').className=meP.watch?'':'alt';
  $('#bye').textContent=armBye?'Точно?':V.host==myId?'Закрити стіл':'Піти з-за столу';$('#bye').className=armBye?'red':'alt';
  $('#chain').style.display=dom?'':'none';$('#board').style.display=dom?'none':'';
  if(dom)renderDom(myTurnD(),active,on);else renderBG(gm,on);
@@ -511,9 +517,9 @@ function render(){if(!V)return;const gm=V.game||'domino',dom=gm=='domino',active
 const myTurnD=()=>V.turn==myId&&V.started&&!V.over;
 function renderDom(myTurn,active,on){const hand=V.hand||[];
  let st='';
- if(!V.started)st=`<span>Доміно. На лавці ${on.length}, за стіл сідає ${Math.min(on.length,4)}. ${on.length<2?'Чекаємо хоч одного діда…':''}</span>${on.length>=2?'<button id="go">Роздати</button>':''}`;
- else if(V.over){const o=V.over;st=`<span>${o.type=='left'?'Партнери розбіглись.':o.type=='fish'?'<b>РИБА!</b> Виграв '+esc(nmV(o.winner))+' +'+o.pts:'<b>ДОМІНО!</b> '+esc(nmV(o.winner))+' +'+o.pts}</span>${on.length>=2?'<button id="go">Ще раз</button>':''}`}
- else st=`<span>${myTurn?'<b>Твій хід, забивай!</b>':'Ходить '+esc(nmV(V.turn))+((V.players.find(p=>p.id==V.turn)||{}).off?' (нема звʼязку — чекаємо)':'')}</span><span>Базар: ${V.bazar}</span>`;
+ if(!V.started)st=`<span>Доміно. На лавці ${on.length}, за стіл сідає ${Math.min(on.length,4)}. ${on.length<2?'Чекаємо хоч одного діда, бляха…':''}</span>${on.length>=2?'<button id="go">Роздати</button>':''}`;
+ else if(V.over){const o=V.over;st=`<span>${o.type=='left'?'Всі нахуй розбіглись.':o.type=='fish'?'<b>РИБА, нахуй!</b> Виграв '+esc(nmV(o.winner))+' +'+o.pts:'<b>ДОМІНО, нахуй!</b> '+esc(nmV(o.winner))+' +'+o.pts}</span>${on.length>=2?'<button id="go">Ще раз</button>':''}`}
+ else st=`<span>${myTurn?'<b>Твій хід, не їби мізки — забивай!</b>':'Ходи, єбать, '+esc(nmV(V.turn))+((V.players.find(p=>p.id==V.turn)||{}).off?' (нема звʼязку — чекаємо)':'')}</span><span>Базар: ${V.bazar}</span>`;
  $('#status').innerHTML=st;
  // змійка: ряди йдуть то вправо, то вліво
  const box=$('#chain'),W=Math.max(240,box.clientWidth||320),S=Math.max(20,Math.min(28,Math.floor(W/15)));box.style.setProperty('--s',S+'px');$('#hand').style.setProperty('--s',Math.min(44,Math.floor(W/8.5))+'px');
@@ -525,11 +531,11 @@ function renderDom(myTurn,active,on){const hand=V.hand||[];
  box.innerHTML=ch||`<div class="empty">${V.started?'Стіл чистий — перший хід за '+esc(nmV(V.turn)):'Стіл чекає на кістки'}</div>`;
  document.querySelectorAll('.zone').forEach(z=>z.onclick=()=>{send({t:'play',i:sel,side:z.dataset.side});sel=null});
  const ok=hand.map(t=>myTurn&&sidesFor(t,V.chain).length>0),can=ok.some(Boolean);
- $('#hand').innerHTML=hand.map((t,i)=>tile(t[0],t[1],'vt',(i===sel?'sel ':'')+(myTurn?(ok[i]?'ok':'no'):''),`data-i="${i}" role="button" tabindex="0"`)).join('')||`<span class="hint">${active?'Глядиш збоку — програвший встане, і сядеш ти':'Ще не роздали'}</span>`;
+ $('#hand').innerHTML=hand.map((t,i)=>tile(t[0],t[1],'vt',(i===sel?'sel ':'')+(myTurn?(ok[i]?'ok':'no'):''),`data-i="${i}" role="button" tabindex="0"`)).join('')||`<span class="hint">${active?'Глядиш збоку — хто обісреться, встане, і сядеш ти':'Ще не роздали'}</span>`;
  document.querySelectorAll('#hand .t').forEach(e=>e.onclick=()=>pick(+e.dataset.i));
  let acts='';if(myTurn&&!can)acts=V.bazar?'<button id="draw">На базар</button>':'<button id="pass" class="red">Пас</button>';
  $('#acts').innerHTML=acts;$('#draw')&&($('#draw').onclick=()=>send({t:'draw'}));$('#pass')&&($('#pass').onclick=()=>send({t:'pass'}));
- $('#hint').textContent=myTurn?(can?'Тицяй підсвічену кістку':V.bazar?'Нема чим ходити — йди на базар':'Нема ходу, базар пустий — пасуй'):'Твої кістки';
+ $('#hint').textContent=myTurn?(can?'Тицяй підсвічену, не тупи':V.bazar?'Нема чим ходити, бляха — пиздуй на базар':'Нема ходу і базар пустий — пасуй, лошара'):'Твої кістки, не світи';
  $('#reveal').innerHTML=V.over&&V.over.hands?Object.entries(V.over.hands).map(([id,h])=>`<div><span>${esc(nmV(id))} (${sum(h)}):</span>${h.map(t=>tile(t[0],t[1],'hz')).join('')}</div>`).join(''):''}
 function renderBG(gm,on){const B=V.bg,mc=myColor(),my=!!(B&&!B.over&&B.s.turn==mc);
  let st;
@@ -537,7 +543,7 @@ function renderBG(gm,on){const B=V.bg,mc=myColor(),my=!!(B&&!B.over&&B.s.turn==m
  else{const s=B.s;let ex='';
   if(gm=='nardy'&&s.roll)ex=`<span>${s.roll.map(d=>`<i class="die">${d}</i>`).join('')}${s.roll[0]==s.roll[1]?' дубль':''}</span>`;
   if(gm=='chess'&&CH.check(s))ex='<b>ШАХ!</b>';
-  st=`<span>${my?'<b>Твій хід</b>':'Ходить '+esc(nmV(V.turn))} (${s.turn=='w'?'білі':'чорні'})</span>${ex}`}
+  st=`<span>${my?'<b>Ходи, єбать!</b>':'Ходить '+esc(nmV(V.turn))+', чекаєм'} (${s.turn=='w'?'білі':'чорні'})</span>${ex}`}
  $('#status').innerHTML=st;
  ({checkers:renderCK,chess:renderCH,nardy:renderNR})[gm](B,mc,my);
  $('#hand').innerHTML='';$('#reveal').innerHTML='';
@@ -545,7 +551,7 @@ function renderBG(gm,on){const B=V.bg,mc=myColor(),my=!!(B&&!B.over&&B.s.turn==m
  if(B&&!B.over&&mc){if(promo)acts='QRBN'.split('').map(k=>`<button data-pr="${k}" style="font-size:24px">${PC[k]}</button>`).join('');
   else acts=`<button class="alt" id="peace" ${B.peace==myId?'disabled':''}>${B.peace&&B.peace!=myId?'Згоден на мир':B.peace?'Мир запропоновано':'Мир?'}</button><button class="red" id="resign">${armRes?'Точно?':'Здатися'}</button>`}
  $('#acts').innerHTML=acts;
- $('#hint').textContent=mc&&B&&!B.over?(promo?'На кого міняєш пішака?':`Ти граєш ${mc=='w'?'білими':'чорними'}${B.peace&&B.peace!=myId?' · суперник пропонує мир':''}`):B&&!B.over?'Дивишся збоку — програвший встане, сядеш ти':'Вибери гру зверху і тисни «'+(B?'Ще партію':'Почати')+'»';
+ $('#hint').textContent=mc&&B&&!B.over?(promo?'На кого міняєш пішака?':`Ти граєш ${mc=='w'?'білими':'чорними'}${B.peace&&B.peace!=myId?' · суперник пропонує мир':''}`):B&&!B.over?'Дивишся збоку — хто обісреться, встане, сядеш ти':'Вибери гру зверху і тисни «'+(B?'Ще партію':'Почати')+'»';
  document.querySelectorAll('#acts [data-pr]').forEach(b=>b.onclick=()=>{send({t:'mv',f:promo.f,to:promo.t,pr:b.dataset.pr});promo=null;bgSel=null});
  $('#peace')&&($('#peace').onclick=()=>send({t:'peace'}));
  $('#resign')&&($('#resign').onclick=()=>{if(armRes){armRes=false;send({t:'resign'})}else{armRes=true;render();setTimeout(()=>{if(armRes){armRes=false;render()}},4000)}})}
@@ -582,11 +588,11 @@ function renderNR(B,mc,my){const s=B?B.s:NR.init(),v=mc||'w',o=OP(v),A=my?NR.all
   if(src.has(q)){bgSel=bgSel===q?null:q;render();return}if(bgSel!=null){bgSel=null;render()}}}
 $('#board').onclick=e=>{const c=e.target.closest('[data-i],[data-q]');if(c&&bgClick)bgClick(c)};
 addEventListener('resize',()=>{clearTimeout(render.rt);render.rt=setTimeout(render,150)});
-$('#stand').onclick=()=>send({t:'stand'});
+$('#stand').onclick=()=>{const m=V&&V.players.find(p=>p.id==myId);send({t:m&&m.watch?'sit':'stand'})};
 $('#bye').onclick=()=>{if(!armBye){armBye=true;render();setTimeout(()=>{if(armBye){armBye=false;render()}},4000);return}armBye=false;leaveBench()};
 function leaveBench(){send({t:'bye'});kicked=true;inGame=false;clearTimeout(retryT);retryT=null;
  const host=isHost;setTimeout(()=>{try{peer.destroy()}catch(e){}hostConn=null;isHost=false},host?1200:400);
- V=null;$('#msgs').innerHTML='';$('#lerr').textContent='Ти встав з-за столу';showJoin();$('#lobby').style.display='block';$('#game').style.display='none'}
+ V=null;$('#msgs').innerHTML='';$('#lerr').textContent='Ти звалив з-за столу';showJoin();$('#lobby').style.display='block';$('#game').style.display='none'}
 
 const nmV=id=>(V.players.find(p=>p.id==id)||{}).name||'Хтось';
 function pick(i){if(!(V.turn==myId&&V.started&&!V.over))return;const t=V.hand[i],s=sidesFor(t,V.chain);if(!s.length)return;
